@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.pi-supervisor/
+.pi-opencode-supervisor/
+*.log
+.DS_Store
+coverage/
+.env
+.env.local

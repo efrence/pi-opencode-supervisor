@@ -1,0 +1,28 @@
+{
+  "name": "pi-opencode-supervisor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "vp check",
+    "test": "vp run -r test",
+    "build": "pnpm --filter @pi-opencode-supervisor/core build && ./scripts/sync-vendor.sh && pnpm --filter @efrence/pi-opencode-supervisor build && pnpm --filter @pi-opencode-supervisor/capability-probe build",
+    "ready": "vp check && vp run -r test && pnpm build",
+    "probe": "pnpm --filter @pi-opencode-supervisor/capability-probe probe",
+    "probe:mock": "pnpm --filter @pi-opencode-supervisor/capability-probe probe:mock",
+    "probe:initialize": "pnpm --filter @pi-opencode-supervisor/capability-probe probe:initialize"
+  },
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "10.22.0",
+      "onFail": "download"
+    }
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
+}
