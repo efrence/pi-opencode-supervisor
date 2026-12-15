@@ -89,6 +89,7 @@ const launchOptionsSchema = z.strictObject({
   additionalDirectories: z.array(z.string().min(1)).optional(),
   clientServices: z.literal("minimal").optional(),
   nestedDelegation: z.enum(["disabled", "enabled"]).optional(),
+  providerPolicy: z.enum(["opencode-go-only", "zen-api-only", "both"]).optional(),
 });
 
 export interface OpenCodeRuntimeOptions {
@@ -362,6 +363,7 @@ export class OpenCodeRuntime implements WorkerRuntime {
       additionalDirectories: options.additionalDirectories,
       clientServices: "minimal",
       nestedDelegation,
+      providerPolicy: options.providerPolicy ?? "opencode-go-only",
     };
 
     return {

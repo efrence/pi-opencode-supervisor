@@ -91,6 +91,64 @@ const workerEventTypes = [
 	"verification_started",
 	"verification_completed"
 ];
+// src/domain/worker/provider-policy.ts
+/** Provider bucket that uses the OpenCode Go subscription instead of
+* pay-as-you-go Zen/API billing. This is the only provider id named by the
+* policy; model names are never hard-coded. */
+const SUBSCRIPTION_PROVIDER_ID = "opencode-go";
+const PROVIDER_POLICIES = [
+	"opencode-go-only",
+	"zen-api-only",
+	"both"
+];
+/** Safe default: workers must not silently spend Zen/API credits. */
+const DEFAULT_PROVIDER_POLICY = "opencode-go-only";
+function isProviderPolicy(value) {
+	return typeof value === "string" && PROVIDER_POLICIES.includes(value);
+}
+function parseProviderPolicy(value) {
+	if (value === void 0) return DEFAULT_PROVIDER_POLICY;
+	if (isProviderPolicy(value)) return value;
+	throw new Error(`invalid provider policy ${JSON.stringify(value)}; expected one of: ${PROVIDER_POLICIES.join(", ")}`);
+}
+/** Provider id of a `<provider>/<model>` identifier, or undefined when the
+* value is not a provider-qualified model id. */
+function modelProviderId(model) {
+	if (!model) return void 0;
+	const slash = model.indexOf("/");
+	if (slash <= 0 || slash === model.length - 1) return void 0;
+	return model.slice(0, slash);
+}
+function modelNameSuffix(model) {
+	if (!model) return void 0;
+	const slash = model.indexOf("/");
+	if (slash < 0 || slash === model.length - 1) return void 0;
+	return model.slice(slash + 1);
+}
+function modelSatisfiesProviderPolicy(model, policy) {
+	if (policy === "both") return true;
+	const providerId = modelProviderId(model);
+	if (providerId === void 0) return false;
+	return policy === "opencode-go-only" ? providerId === SUBSCRIPTION_PROVIDER_ID : providerId !== SUBSCRIPTION_PROVIDER_ID;
+}
+/**
+* Pick a policy-compliant fallback from the models advertised by a live
+* session. Preference order is purely algorithmic:
+* 1. same model-name suffix under an allowed provider (e.g. only the
+*    provider segment changes),
+* 2. first advertised model in the allowed bucket.
+*/
+function selectPolicyCompliantModel(currentValue, advertisedValues, policy) {
+	if (policy === "both") return currentValue;
+	const compliant = advertisedValues.filter((value) => modelSatisfiesProviderPolicy(value, policy));
+	if (compliant.length === 0) return void 0;
+	const suffix = modelNameSuffix(currentValue);
+	if (suffix) {
+		const sameSuffix = compliant.find((value) => modelNameSuffix(value) === suffix);
+		if (sameSuffix) return sameSuffix;
+	}
+	return compliant[0];
+}
 // src/domain/runtime/types.ts
 var RuntimeRegistry = class {
 	defaultRuntime;
@@ -453,13 +511,28 @@ const configOptions = [
 		category: "model",
 		type: "select",
 		currentValue: "ollama-cloud/test-model",
-		options: [{
-			value: "ollama-cloud/test-model",
-			name: "Ollama Cloud / Test Model"
-		}, {
-			value: "opencode/test-free",
-			name: "OpenCode / Test Free"
-		}]
+		options: [
+			{
+				value: "ollama-cloud/test-model",
+				name: "Ollama Cloud / Test Model"
+			},
+			{
+				value: "ollama-cloud/shared-model",
+				name: "Ollama Cloud / Shared Model"
+			},
+			{
+				value: "opencode/test-free",
+				name: "OpenCode / Test Free"
+			},
+			{
+				value: "opencode-go/shared-model",
+				name: "OpenCode Go / Shared Model"
+			},
+			{
+				value: "opencode-go/test-model",
+				name: "OpenCode Go / Test Model"
+			}
+		]
 	},
 	{
 		id: "effort",
@@ -497,7 +570,21 @@ const configOptions = [
 		]
 	}
 ];
+function buildConfigOptions(scenario) {
+	if (!scenario.models && !scenario.currentModel) return configOptions;
+	const models = scenario.models ?? configOptions.flatMap((o) => o.id === "model" && o.type === "select" ? o.options.map((i) => "value" in i ? i.value : "") : []);
+	const currentValue = scenario.currentModel ?? models[0] ?? "ollama-cloud/test-model";
+	return configOptions.map((o) => o.id === "model" && o.type === "select" ? {
+		...o,
+		currentValue,
+		options: models.map((value) => ({
+			value,
+			name: value
+		}))
+	} : o);
+}
 function createSimulatedAcpAgent(scenario = {}) {
+	const sessionConfigOptions = buildConfigOptions(scenario);
 	const state = {
 		prompts: [],
 		cancellations: [],
@@ -548,7 +635,7 @@ function createSimulatedAcpAgent(scenario = {}) {
 			return {
 				sessionId,
 				modes,
-				configOptions
+				configOptions: sessionConfigOptions
 			};
 		}).onRequest(acp.methods.agent.session.resume, (ctx) => {
 			const session = state.sessions.get(ctx.params.sessionId);
@@ -566,7 +653,7 @@ function createSimulatedAcpAgent(scenario = {}) {
 				configId: ctx.params.configId,
 				value: ctx.params.value
 			});
-			return { configOptions };
+			return { configOptions: sessionConfigOptions };
 		}).onRequest(acp.methods.agent.session.setMode, (ctx) => {
 			state.modeValues.push({
 				sessionId: ctx.params.sessionId,
@@ -1467,7 +1554,12 @@ const launchOptionsSchema = z.strictObject({
 	opencodeConfig: z.record(z.string(), z.unknown()).optional(),
 	additionalDirectories: z.array(z.string().min(1)).optional(),
 	clientServices: z.literal("minimal").optional(),
-	nestedDelegation: z.enum(["disabled", "enabled"]).optional()
+	nestedDelegation: z.enum(["disabled", "enabled"]).optional(),
+	providerPolicy: z.enum([
+		"opencode-go-only",
+		"zen-api-only",
+		"both"
+	]).optional()
 });
 function unique(values) {
 	return [...new Set(values)];
@@ -1695,7 +1787,8 @@ var OpenCodeRuntime = class {
 			credentialKinds: credentialKinds(env),
 			additionalDirectories: options.additionalDirectories,
 			clientServices: "minimal",
-			nestedDelegation
+			nestedDelegation,
+			providerPolicy: options.providerPolicy ?? "opencode-go-only"
 		};
 		return {
 			command: metadata.command,
@@ -2231,9 +2324,29 @@ var WorkerManager = class {
 			configOptions: session.configOptions,
 			response: session
 		});
+		const providerPolicy = parseProviderPolicy(prepared.metadata.providerPolicy);
+		await this.patchEffectiveConfig(workerId, { providerPolicy });
 		if (prepared.metadata.model) {
+			if (!modelSatisfiesProviderPolicy(prepared.metadata.model, providerPolicy)) throw new Error(`requested model ${prepared.metadata.model} violates provider policy ${providerPolicy}; change the Pi setting opencodeSupervisor.providerPolicy to allow this provider bucket`);
 			await this.applySessionConfigOption(workerId, client, session.sessionId, runtime, "model", prepared.metadata.model);
 			await this.patchEffectiveConfig(workerId, { model: prepared.metadata.model });
+		} else if (providerPolicy !== "both") {
+			const modelOption = findConfigOption(runtime.configOptions, "model", ["model"]);
+			const advertised = modelOption?.type === "select" ? flattenConfigValues(modelOption.options) : [];
+			const currentValue = modelOption && "currentValue" in modelOption ? modelOption.currentValue : void 0;
+			const currentModel = typeof currentValue === "string" ? currentValue : void 0;
+			if (!modelSatisfiesProviderPolicy(currentModel, providerPolicy)) {
+				const fallback = selectPolicyCompliantModel(currentModel, advertised, providerPolicy);
+				if (!fallback) throw new Error(`session default model ${currentModel ?? "(none)"} violates provider policy ${providerPolicy} and OpenCode advertises no compliant model`);
+				await this.applySessionConfigOption(workerId, client, session.sessionId, runtime, "model", fallback);
+				await this.patchEffectiveConfig(workerId, {
+					model: fallback,
+					providerPolicy
+				});
+			} else if (currentModel) await this.patchEffectiveConfig(workerId, {
+				model: currentModel,
+				providerPolicy
+			});
 		}
 		if (prepared.metadata.effort) {
 			await this.applySessionConfigOption(workerId, client, session.sessionId, runtime, "effort", prepared.metadata.effort);
@@ -2601,6 +2714,7 @@ function provisionalLaunchMetadata(options) {
 		requestedModeAlias: options.mode,
 		model: options.model,
 		effort: options.effort,
+		providerPolicy: options.providerPolicy ?? "opencode-go-only",
 		envPassthrough: [...options.envPassthrough ?? []],
 		envKeys: Object.keys(options.env ?? {}).sort(),
 		configKeys: Object.keys(options.opencodeConfig ?? {}).sort(),
@@ -2736,4 +2850,4 @@ function isNestedAcpUpdate(event) {
 function collapseNestedAcpEvents(events) {
 	return events.filter((event) => !isNestedAcpUpdate(event));
 }
-export { AcpProcess, AcpWorkerClient, GitWorktreeManager, LangfuseExporter, OPENCODE_EXPECTED_VERSION, OpenCodeRuntime, RuntimeRegistry, WorkerManager, WorkerStore, activeWorkerStatuses, assertNonSecretOpenCodeConfig, byteLength, capJsonValue, collapseNestedAcpEvents, createDefaultRuntimeRegistry, createSimulatedAcpAgent, deepMergeConfig, defaultClientCapabilities, defaultLangfuseExporterConfig, defaultOpenCodeEnvPassthrough, defaultSupervisedOpenCodeConfig, errorInfo, initialVerification, isNestedAcpUpdate, isoNow, jsonClone, newId, projectDevelopmentAuthority, redactJsonValue, redactPayload, safeUrlHost, terminalWorkerStatuses, unverifiedCapabilities, workerEventTypes, workerStatuses };
+export { AcpProcess, AcpWorkerClient, DEFAULT_PROVIDER_POLICY, GitWorktreeManager, LangfuseExporter, OPENCODE_EXPECTED_VERSION, OpenCodeRuntime, PROVIDER_POLICIES, RuntimeRegistry, SUBSCRIPTION_PROVIDER_ID, WorkerManager, WorkerStore, activeWorkerStatuses, assertNonSecretOpenCodeConfig, byteLength, capJsonValue, collapseNestedAcpEvents, createDefaultRuntimeRegistry, createSimulatedAcpAgent, deepMergeConfig, defaultClientCapabilities, defaultLangfuseExporterConfig, defaultOpenCodeEnvPassthrough, defaultSupervisedOpenCodeConfig, errorInfo, initialVerification, isNestedAcpUpdate, isProviderPolicy, isoNow, jsonClone, modelNameSuffix, modelProviderId, modelSatisfiesProviderPolicy, newId, parseProviderPolicy, projectDevelopmentAuthority, redactJsonValue, redactPayload, safeUrlHost, selectPolicyCompliantModel, terminalWorkerStatuses, unverifiedCapabilities, workerEventTypes, workerStatuses };

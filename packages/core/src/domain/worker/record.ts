@@ -15,6 +15,7 @@ export interface WorkerEffectiveConfig {
   agent?: string;
   model?: string;
   effort?: string;
+  providerPolicy?: import("./launch.js").ProviderPolicy;
   configOptions?: unknown;
   updatedAt: string;
 }

@@ -56,6 +56,8 @@ For structured input/elicitation, use `worker_answer` with `accept`, `decline`, 
 
 Do not hard-code or invent model identifiers. Model and effort values are validated against the live OpenCode session config catalog. Omit them unless the user asked; unsupported values fail rather than being silently reinterpreted.
 
+Worker models are restricted by the Pi setting `opencodeSupervisor.providerPolicy` (`opencode-go-only` by default, or `zen-api-only`, or `both`; set in `~/.pi/agent/settings.json` or a trusted project's `.pi/settings.json`, then `/reload`). It classifies by the provider segment of the model id (`opencode-go/*` = subscription; everything else = Zen/API) and never hard-codes model names. Omitting `model` inherits a policy-compliant session default (a wrong-bucket default is corrected to a compliant advertised model); an explicit model from the wrong bucket is rejected. Always verify `model`/`providerPolicy` with `worker_status` before assuming which billing bucket a worker will use.
+
 The default generated agent is `pi-supervised`. It asks before edits, shell commands, external directories, and network access, and denies nested subagents. Agent selection changes behavior; choose it deliberately and report the effective value.
 
 ## Credentials and configuration

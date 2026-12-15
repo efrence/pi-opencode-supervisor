@@ -161,6 +161,29 @@ export interface DecisionValidation {
   persistent: boolean;
   operation?: WorkerOperationSummary;
 }
+/** Provider bucket that uses the OpenCode Go subscription instead of
+ * pay-as-you-go Zen/API billing. This is the only provider id named by the
+ * policy; model names are never hard-coded. */
+export declare const SUBSCRIPTION_PROVIDER_ID = "opencode-go";
+export declare const PROVIDER_POLICIES: readonly ["opencode-go-only", "zen-api-only", "both"];
+export type ProviderPolicy = (typeof PROVIDER_POLICIES)[number];
+/** Safe default: workers must not silently spend Zen/API credits. */
+export declare const DEFAULT_PROVIDER_POLICY: ProviderPolicy;
+export declare function isProviderPolicy(value: unknown): value is ProviderPolicy;
+export declare function parseProviderPolicy(value: unknown): ProviderPolicy;
+/** Provider id of a `<provider>/<model>` identifier, or undefined when the
+ * value is not a provider-qualified model id. */
+export declare function modelProviderId(model: string | undefined): string | undefined;
+export declare function modelNameSuffix(model: string | undefined): string | undefined;
+export declare function modelSatisfiesProviderPolicy(model: string | undefined, policy: ProviderPolicy): boolean;
+/**
+ * Pick a policy-compliant fallback from the models advertised by a live
+ * session. Preference order is purely algorithmic:
+ * 1. same model-name suffix under an allowed provider (e.g. only the
+ *    provider segment changes),
+ * 2. first advertised model in the allowed bucket.
+ */
+export declare function selectPolicyCompliantModel(currentValue: string | undefined, advertisedValues: readonly string[], policy: ProviderPolicy): string | undefined;
 export type RuntimeId = "opencode" | (string & {});
 export type CredentialKind = "opencode_account" | "provider_env" | "unknown";
 /** User-facing launch options for an OpenCode worker. `env` may carry secrets
@@ -178,6 +201,7 @@ export interface WorkerLaunchOptions {
   model?: string;
   /** Advertised model effort/variant. */
   effort?: string;
+  providerPolicy?: ProviderPolicy;
   envPassthrough?: string[];
   env?: Record<string, string | undefined>;
   /** Non-secret OpenCode configuration overlay merged into the controlled worker config. */
@@ -195,6 +219,7 @@ export interface WorkerLaunchMetadata {
   requestedModeAlias?: string;
   model?: string;
   effort?: string;
+  providerPolicy: ProviderPolicy;
   envPassthrough: string[];
   envKeys: string[];
   configKeys: string[];
@@ -213,6 +238,7 @@ export interface WorkerEffectiveConfig {
   agent?: string;
   model?: string;
   effort?: string;
+  providerPolicy?: ProviderPolicy;
   configOptions?: unknown;
   updatedAt: string;
 }
@@ -492,6 +518,10 @@ export interface SimulatedAcpScenario {
   neverFinish?: boolean;
   failMessage?: string;
   rejectConcurrentPrompts?: boolean;
+  /** Advertised model values for the session config catalog (test fixtures). */
+  models?: string[];
+  /** Session-default model advertised as currentValue (test fixtures). */
+  currentModel?: string;
 }
 export interface SimulatedAcpState {
   prompts: Array<{

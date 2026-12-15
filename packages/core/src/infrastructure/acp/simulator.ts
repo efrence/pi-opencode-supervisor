@@ -10,6 +10,10 @@ export interface SimulatedAcpScenario {
   neverFinish?: boolean;
   failMessage?: string;
   rejectConcurrentPrompts?: boolean;
+  /** Advertised model values for the session config catalog (test fixtures). */
+  models?: string[];
+  /** Session-default model advertised as currentValue (test fixtures). */
+  currentModel?: string;
 }
 
 export interface SimulatedAcpState {
@@ -61,7 +65,10 @@ const configOptions = [
     currentValue: "ollama-cloud/test-model",
     options: [
       { value: "ollama-cloud/test-model", name: "Ollama Cloud / Test Model" },
+      { value: "ollama-cloud/shared-model", name: "Ollama Cloud / Shared Model" },
       { value: "opencode/test-free", name: "OpenCode / Test Free" },
+      { value: "opencode-go/shared-model", name: "OpenCode Go / Shared Model" },
+      { value: "opencode-go/test-model", name: "OpenCode Go / Test Model" },
     ],
   },
   {
@@ -89,7 +96,25 @@ const configOptions = [
   },
 ] satisfies acp.SessionConfigOption[];
 
+function buildConfigOptions(scenario: SimulatedAcpScenario): acp.SessionConfigOption[] {
+  if (!scenario.models && !scenario.currentModel) return configOptions;
+  const models =
+    scenario.models ??
+    configOptions.flatMap((o) =>
+      o.id === "model" && o.type === "select"
+        ? o.options.map((i) => ("value" in i ? i.value : ""))
+        : [],
+    );
+  const currentValue = scenario.currentModel ?? models[0] ?? "ollama-cloud/test-model";
+  return configOptions.map((o) =>
+    o.id === "model" && o.type === "select"
+      ? { ...o, currentValue, options: models.map((value) => ({ value, name: value })) }
+      : o,
+  );
+}
+
 export function createSimulatedAcpAgent(scenario: SimulatedAcpScenario = {}): SimulatedAcpAgent {
+  const sessionConfigOptions = buildConfigOptions(scenario);
   const state: SimulatedAcpState = {
     prompts: [],
     cancellations: [],
@@ -127,7 +152,7 @@ export function createSimulatedAcpAgent(scenario: SimulatedAcpScenario = {}): Si
     .onRequest(acp.methods.agent.session.new, (ctx) => {
       const sessionId = `sim-opencode-session-${state.sessions.size + 1}`;
       state.sessions.set(sessionId, { cwd: ctx.params.cwd, closed: false, resumed: 0 });
-      return { sessionId, modes, configOptions };
+      return { sessionId, modes, configOptions: sessionConfigOptions };
     })
     .onRequest(acp.methods.agent.session.resume, (ctx) => {
       const session = state.sessions.get(ctx.params.sessionId);
@@ -147,7 +172,7 @@ export function createSimulatedAcpAgent(scenario: SimulatedAcpScenario = {}): Si
         configId: ctx.params.configId,
         value: ctx.params.value,
       });
-      return { configOptions };
+      return { configOptions: sessionConfigOptions };
     })
     .onRequest(acp.methods.agent.session.setMode, (ctx) => {
       state.modeValues.push({ sessionId: ctx.params.sessionId, modeId: ctx.params.modeId });

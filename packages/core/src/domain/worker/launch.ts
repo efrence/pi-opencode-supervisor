@@ -1,6 +1,10 @@
 export type RuntimeId = "opencode" | (string & {});
 export type CredentialKind = "opencode_account" | "provider_env" | "unknown";
 
+import type { ProviderPolicy } from "./provider-policy.js";
+
+export type { ProviderPolicy } from "./provider-policy.js";
+
 /** User-facing launch options for an OpenCode worker. `env` may carry secrets
  * and is deliberately absent from launch metadata and the journal. */
 export interface WorkerLaunchOptions {
@@ -16,6 +20,7 @@ export interface WorkerLaunchOptions {
   model?: string;
   /** Advertised model effort/variant. */
   effort?: string;
+  providerPolicy?: ProviderPolicy;
   envPassthrough?: string[];
   env?: Record<string, string | undefined>;
   /** Non-secret OpenCode configuration overlay merged into the controlled worker config. */
@@ -34,6 +39,7 @@ export interface WorkerLaunchMetadata {
   requestedModeAlias?: string;
   model?: string;
   effort?: string;
+  providerPolicy: ProviderPolicy;
   envPassthrough: string[];
   envKeys: string[];
   configKeys: string[];

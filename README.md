@@ -105,6 +105,14 @@ OpenCode exposes model and effort choices through the live ACP session configura
 
 The default generated primary agent is `pi-supervised`. It asks before edit, shell, external-directory, and network actions and denies nested subagents. `worker_set_mode` selects an advertised OpenCode primary agent such as `pi-supervised`, `build`, or `plan`; it is not a permission-bypass API.
 
+Worker model billing is controlled by the Pi setting `opencodeSupervisor.providerPolicy` (not an environment variable). Set it in `~/.pi/agent/settings.json` for all projects, or in a trusted project's `.pi/settings.json` to override locally; run `/reload` after changing it:
+
+```json
+{ "opencodeSupervisor": { "providerPolicy": "opencode-go-only" } }
+```
+
+Values: `opencode-go-only` (default — only `opencode-go/*` subscription models), `zen-api-only` (only non-Go Zen/API providers), or `both` (no restriction). Classification is generic by the provider segment of the model id; no model names are hard-coded. If a spawn omits `model`, a session default from the wrong bucket is corrected to a compliant advertised model (same model-name suffix when available); an explicit model from the wrong bucket is rejected. Verify the outcome with `worker_status` (`model:` and `providerPolicy:` lines).
+
 One operational caveat was verified live: changing the session model can update OpenCode's retained default model. The supervisor therefore treats model selection as an explicit user/worker choice rather than a probe or convenience mutation.
 
 ## Known limitations

@@ -57,6 +57,7 @@ export function compactWorker(worker: WorkerRecord) {
       requestedModeAlias: worker.launch.requestedModeAlias,
       model: worker.launch.model,
       effort: worker.launch.effort,
+      providerPolicy: worker.launch.providerPolicy,
       configFingerprint: worker.launch.configFingerprint,
       wireProtocolVersion: worker.launch.wireProtocolVersion,
       credentialKinds: worker.launch.credentialKinds,
@@ -83,6 +84,7 @@ export function formatWorker(worker: WorkerRecord): string {
     (worker.effectiveConfig?.model ?? worker.launch.model)
       ? `model: ${worker.effectiveConfig?.model ?? worker.launch.model}`
       : undefined,
+    worker.launch.providerPolicy ? `providerPolicy: ${worker.launch.providerPolicy}` : undefined,
     `lastActivityAt: ${worker.lastActivityAt}`,
     queued.length ? `queuedInstructions: ${queued.length}` : undefined,
     pending.length

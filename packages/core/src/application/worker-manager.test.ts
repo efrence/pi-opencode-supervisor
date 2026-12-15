@@ -34,6 +34,7 @@ function testRuntime(): WorkerRuntime {
         agent: options.agent ?? "pi-supervised",
         model: options.model,
         effort: options.effort,
+        providerPolicy: options.providerPolicy ?? "opencode-go-only",
         envPassthrough: [],
         envKeys: [],
         configKeys: [],
@@ -251,5 +252,80 @@ describe("WorkerManager cancellation and reconciliation", () => {
     expect(
       reconciled?.instructions.some((instruction) => instruction.status === "invalidated"),
     ).toBe(true);
+  });
+});
+
+describe("WorkerManager provider policy", () => {
+  async function spawnWithLaunch(
+    manager: WorkerManager,
+    launch: Record<string, unknown>,
+    prompt = "initial",
+  ) {
+    return manager.spawnWorker({
+      prompt,
+      cwd: "/tmp",
+      workspacePolicy: "existing",
+      launch: launch as never,
+    });
+  }
+
+  it("corrects a non-Go session default to the same-suffix Go model by default", async () => {
+    const { manager, simulated } = await setup({ chunks: ["done"] });
+    const worker = await spawnWithLaunch(manager, {});
+    await manager.waitForIdle(worker.workerId);
+    const final = manager.getWorker(worker.workerId);
+    expect(final?.effectiveConfig?.providerPolicy).toBe("opencode-go-only");
+    expect(final?.effectiveConfig?.model).toBe("opencode-go/test-model");
+    expect(simulated.state.configValues).toContainEqual(
+      expect.objectContaining({ configId: "model", value: "opencode-go/test-model" }),
+    );
+  });
+
+  it("rejects an explicit model from the wrong bucket under the default policy", async () => {
+    const { manager } = await setup({ chunks: ["done"] });
+    const worker = await spawnWithLaunch(manager, { model: "opencode/test-free" });
+    await waitForCondition(() => manager.getWorker(worker.workerId)?.status === "failed");
+    const final = manager.getWorker(worker.workerId);
+    expect(final?.status).toBe("failed");
+    expect(final?.error?.message).toMatch(/violates provider policy opencode-go-only/);
+    expect(final?.error?.message).toMatch(/opencodeSupervisor\.providerPolicy/);
+  });
+
+  it("leaves explicit and default models untouched under both", async () => {
+    const { manager, simulated } = await setup({ chunks: ["done"] });
+    const worker = await spawnWithLaunch(manager, {
+      providerPolicy: "both",
+      model: "opencode/test-free",
+    });
+    await manager.waitForIdle(worker.workerId);
+    expect(manager.getWorker(worker.workerId)?.effectiveConfig?.model).toBe("opencode/test-free");
+    expect(simulated.state.configValues).toContainEqual(
+      expect.objectContaining({ configId: "model", value: "opencode/test-free" }),
+    );
+  });
+
+  it("corrects a Go session default to a Zen/API model under zen-api-only", async () => {
+    const { manager } = await setup({
+      chunks: ["done"],
+      currentModel: "opencode-go/test-model",
+    });
+    const worker = await spawnWithLaunch(manager, { providerPolicy: "zen-api-only" });
+    await manager.waitForIdle(worker.workerId);
+    expect(manager.getWorker(worker.workerId)?.effectiveConfig?.model).toBe(
+      "ollama-cloud/test-model",
+    );
+  });
+
+  it("fails closed when no advertised model satisfies the policy", async () => {
+    const { manager } = await setup({
+      chunks: ["done"],
+      currentModel: "opencode/shared",
+      models: ["opencode/shared"],
+    });
+    const worker = await spawnWithLaunch(manager, {});
+    await waitForCondition(() => manager.getWorker(worker.workerId)?.status === "failed");
+    expect(manager.getWorker(worker.workerId)?.error?.message).toMatch(
+      /advertises no compliant model/,
+    );
   });
 });

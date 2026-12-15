@@ -20,6 +20,13 @@ import {
   type WorkerStatus,
   type WorkerWorkspace,
 } from "../domain/worker/types.js";
+import {
+  DEFAULT_PROVIDER_POLICY,
+  modelSatisfiesProviderPolicy,
+  parseProviderPolicy,
+  selectPolicyCompliantModel,
+  type ProviderPolicy,
+} from "../domain/worker/provider-policy.js";
 import { AcpWorkerClient, type AcpClientTarget } from "../infrastructure/acp/index.js";
 import { WorkerStore } from "../infrastructure/persistence/index.js";
 import { createDefaultRuntimeRegistry } from "../infrastructure/runtimes/index.js";
@@ -537,7 +544,15 @@ export class WorkerManager {
       response: session,
     });
 
+    const providerPolicy: ProviderPolicy = parseProviderPolicy(prepared.metadata.providerPolicy);
+    await this.patchEffectiveConfig(workerId, { providerPolicy });
     if (prepared.metadata.model) {
+      if (!modelSatisfiesProviderPolicy(prepared.metadata.model, providerPolicy)) {
+        throw new Error(
+          `requested model ${prepared.metadata.model} violates provider policy ${providerPolicy}; ` +
+            `change the Pi setting opencodeSupervisor.providerPolicy to allow this provider bucket`,
+        );
+      }
       await this.applySessionConfigOption(
         workerId,
         client,
@@ -547,6 +562,38 @@ export class WorkerManager {
         prepared.metadata.model,
       );
       await this.patchEffectiveConfig(workerId, { model: prepared.metadata.model });
+    } else if (providerPolicy !== "both") {
+      const modelOption = findConfigOption(runtime.configOptions, "model", ["model"]);
+      const advertised =
+        modelOption?.type === "select" ? flattenConfigValues(modelOption.options) : [];
+      const currentValue =
+        modelOption && "currentValue" in modelOption
+          ? (modelOption as { currentValue?: unknown }).currentValue
+          : undefined;
+      const currentModel = typeof currentValue === "string" ? currentValue : undefined;
+      if (!modelSatisfiesProviderPolicy(currentModel, providerPolicy)) {
+        const fallback = selectPolicyCompliantModel(currentModel, advertised, providerPolicy);
+        if (!fallback) {
+          throw new Error(
+            `session default model ${currentModel ?? "(none)"} violates provider policy ${providerPolicy} ` +
+              `and OpenCode advertises no compliant model`,
+          );
+        }
+        await this.applySessionConfigOption(
+          workerId,
+          client,
+          session.sessionId,
+          runtime,
+          "model",
+          fallback,
+        );
+        await this.patchEffectiveConfig(workerId, {
+          model: fallback,
+          providerPolicy,
+        });
+      } else if (currentModel) {
+        await this.patchEffectiveConfig(workerId, { model: currentModel, providerPolicy });
+      }
     }
     if (prepared.metadata.effort) {
       await this.applySessionConfigOption(
@@ -1052,6 +1099,7 @@ function provisionalLaunchMetadata(options: WorkerLaunchOptions): WorkerLaunchMe
     requestedModeAlias: options.mode,
     model: options.model,
     effort: options.effort,
+    providerPolicy: options.providerPolicy ?? DEFAULT_PROVIDER_POLICY,
     envPassthrough: [...(options.envPassthrough ?? [])],
     envKeys: Object.keys(options.env ?? {}).sort(),
     configKeys: Object.keys(options.opencodeConfig ?? {}).sort(),

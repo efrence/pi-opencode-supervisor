@@ -56,3 +56,23 @@ export function configuredMaxConcurrentWorkers(): number {
   const parsed = Number.parseInt(process.env.PI_OPENCODE_MAX_CONCURRENT_WORKERS ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 2;
 }
+
+export const PROVIDER_POLICIES = ["opencode-go-only", "zen-api-only", "both"] as const;
+export type PiProviderPolicy = (typeof PROVIDER_POLICIES)[number];
+
+/** Pi setting (not an environment variable): `opencodeSupervisor.providerPolicy`
+ * in ~/.pi/agent/settings.json (global) or .pi/settings.json (project). */
+export const PROVIDER_POLICY_SETTING = "opencodeSupervisor.providerPolicy";
+
+export function providerPolicyFromSettings(settings: unknown): PiProviderPolicy {
+  const record = (settings ?? {}) as Record<string, unknown>;
+  const scoped = record.opencodeSupervisor as Record<string, unknown> | undefined;
+  const raw = scoped?.providerPolicy;
+  if (raw === undefined) return "opencode-go-only";
+  if ((PROVIDER_POLICIES as readonly string[]).includes(raw as string)) {
+    return raw as PiProviderPolicy;
+  }
+  throw new Error(
+    `invalid ${PROVIDER_POLICY_SETTING} setting ${JSON.stringify(raw)}; expected one of: ${PROVIDER_POLICIES.join(", ")}`,
+  );
+}

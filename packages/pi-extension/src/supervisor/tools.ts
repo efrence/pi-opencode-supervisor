@@ -2,7 +2,7 @@ import path from "node:path";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { SpawnWorkerInput, WorkerVerification } from "../../vendor/core.mjs";
-import { workerEnvFileDefaults } from "./environment.js";
+import { providerPolicyFromSettings, workerEnvFileDefaults } from "./environment.js";
 import { compactRequest, compactWorker, formatWorker, text } from "./presenter.js";
 import { registeredToolName, type ToolPrefix } from "../coexistence.js";
 import type { SupervisorRuntime } from "./runtime.js";
@@ -36,6 +36,7 @@ export function registerWorkerTools(
         "After a successful spawn, end the turn or do independent work. Notifications wake the supervisor; do not poll or sleep.",
         "`agent` selects an advertised OpenCode primary agent; it is not a permission escalation control.",
         "Omit model/effort unless requested; unsupported values fail instead of being silently reinterpreted.",
+        "By default workers use OpenCode Go models only (Pi setting opencodeSupervisor.providerPolicy). If a spawn omits model, a non-Go session default is corrected to a Go model; an explicit non-Go model is rejected. Change that Pi setting to zen-api-only or both to use other providers.",
       ],
       parameters: Type.Object({
         prompt: Type.String({ description: "Complete self-contained task prompt for the worker." }),
@@ -82,6 +83,7 @@ export function registerWorkerTools(
             env: workerEnvFileDefaults(ctx),
             nestedDelegation: "disabled",
             clientServices: "minimal",
+            providerPolicy: providerPolicyFromSettings(pi.getSettings()),
           },
         };
         const worker = await manager.spawnWorker(input);
