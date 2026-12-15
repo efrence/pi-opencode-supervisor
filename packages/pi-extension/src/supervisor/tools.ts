@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import type { SpawnWorkerInput, WorkerVerification } from "../../vendor/core.mjs";
 import { workerEnvFileDefaults } from "./environment.js";
 import { compactRequest, compactWorker, formatWorker, text } from "./presenter.js";
+import { registeredToolName, type ToolPrefix } from "../coexistence.js";
 import type { SupervisorRuntime } from "./runtime.js";
 
 function requireWorker<T>(worker: T | undefined, workerId: string): T {
@@ -13,20 +14,25 @@ function requireWorker<T>(worker: T | undefined, workerId: string): T {
 
 /** Pi tools are thin adapters over core worker use cases. They expose control,
  * not raw ACP traffic or secret-bearing runtime configuration. */
-export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime): void {
+export function registerWorkerTools(
+  pi: ExtensionAPI,
+  runtime: SupervisorRuntime,
+  prefix: ToolPrefix,
+): void {
+  const name = (base: string) => registeredToolName(prefix, base);
   pi.registerTool(
     defineTool({
-      name: "worker_spawn",
+      name: name("worker_spawn"),
       label: "Spawn OpenCode Worker",
       description:
         "Start or enqueue an independent OpenCode worker through `opencode acp`. Returns promptly with a stable worker ID; detailed activity never enters supervisor context automatically.",
       promptSnippet: "Delegate implementation work to an independent OpenCode worker",
       promptGuidelines: [
-        "Use worker_spawn for independent implementation tasks that benefit from OpenCode.",
+        `Use ${prefix}worker_spawn for independent implementation tasks that benefit from OpenCode.`,
         "Write self-contained prompts with acceptance criteria, relevant paths, and constraints.",
         "Use the default isolated git worktree whenever the worker edits a repository.",
         "The default pi-supervised agent asks before edits, shell commands, external directories, and network access.",
-        "Do not request bypass behavior. If approval is needed, wait for worker_request and use worker_respond deliberately.",
+        `Do not request bypass behavior. If approval is needed, wait for ${prefix}worker_request and use ${prefix}worker_respond deliberately.`,
         "After a successful spawn, end the turn or do independent work. Notifications wake the supervisor; do not poll or sleep.",
         "`agent` selects an advertised OpenCode primary agent; it is not a permission escalation control.",
         "Omit model/effort unless requested; unsupported values fail instead of being silently reinterpreted.",
@@ -80,7 +86,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
         };
         const worker = await manager.spawnWorker(input);
         return text(
-          `Worker queued or started.\n${formatWorker(worker)}\n\nUse worker_status, worker_result, or bounded worker_activity with this workerId.`,
+          `Worker queued or started.\n${formatWorker(worker)}\n\nUse ${prefix}worker_status, ${prefix}worker_result, or bounded ${prefix}worker_activity with this workerId.`,
           compactWorker(worker),
         );
       },
@@ -89,7 +95,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_list",
+      name: name("worker_list"),
       label: "List OpenCode Workers",
       description:
         "List recorded OpenCode workers with compact status, workspace, verification and pending request summaries.",
@@ -116,7 +122,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_status",
+      name: name("worker_status"),
       label: "OpenCode Worker Status",
       description:
         "Get truthful worker status, requested/effective model and agent values, serial instruction queue state, capability support, verification state, workspace and bounded pending request summaries.",
@@ -132,7 +138,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_result",
+      name: name("worker_result"),
       label: "OpenCode Worker Result",
       description:
         "Get the latest completed instruction result, terminal worker state, verification state and error details for one worker.",
@@ -153,7 +159,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_activity",
+      name: name("worker_activity"),
       label: "OpenCode Worker Activity",
       description:
         "Read bounded journaled worker activity. Use since_sequence for incremental inspection. Nested subagent updates are collapsed by default because OpenCode nested delegation is normally disabled.",
@@ -192,7 +198,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_steer",
+      name: name("worker_steer"),
       label: "Steer OpenCode Worker",
       description:
         "Queue additional guidance for a running or idle OpenCode worker. By default this returns a truthful queued receipt and the prompt is sent only after the active prompt settles. interrupt=true is a separate explicit cancellation-and-follow-up action.",
@@ -224,7 +230,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_cancel",
+      name: name("worker_cancel"),
       label: "Cancel OpenCode Worker",
       description:
         "Cancel the worker. Cancellation is non-resumable in the MVP, invalidates pending requests, clears unsent queued instructions by default, and does not delete the journal or worktree.",
@@ -241,7 +247,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_request",
+      name: name("worker_request"),
       label: "Inspect Worker Request",
       description:
         "Inspect a live permission or input request before deciding. Returns structured operation details when available: command, cwd, resources, paths, diff preview, raw ACP details, offered options, runtime/session/revision and staleness metadata. Inspection is mandatory before approval.",
@@ -286,13 +292,12 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_respond",
+      name: name("worker_respond"),
       label: "Respond To Worker Permission",
-      description:
-        "Respond to exactly one live OpenCode permission request using an option that the runtime actually offered. Always call worker_request first. Persistent/always options require explicit user authority and are rejected otherwise. Stale or already answered requests fail.",
+      description: `Respond to exactly one live OpenCode permission request using an option that the runtime actually offered. Always call ${prefix}worker_request first. Persistent/always options require explicit user authority and are rejected otherwise. Stale or already answered requests fail.`,
       promptSnippet: "Answer a worker permission request after inspecting it",
       promptGuidelines: [
-        "Call worker_request for the exact worker_id/request_id first.",
+        `Call ${prefix}worker_request for the exact worker_id/request_id first.`,
         "Only choose an optionId listed as offered by that live request.",
         "Prefer one-time approval. Do not select always/persistent options unless the user explicitly authorized persistent approval.",
         "If the request material scope is unknown, do not approve; cancel it and steer the worker with more constrained instructions.",
@@ -322,10 +327,9 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_answer",
+      name: name("worker_answer"),
       label: "Answer Worker Input",
-      description:
-        "Answer, decline or cancel a live structured input/elicitation request after inspecting it with worker_request.",
+      description: `Answer, decline or cancel a live structured input/elicitation request after inspecting it with ${prefix}worker_request.`,
       promptSnippet: "Answer a structured worker input request",
       parameters: Type.Object({
         worker_id: Type.String(),
@@ -350,7 +354,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_set_mode",
+      name: name("worker_set_mode"),
       label: "Select OpenCode Agent",
       description:
         "Select a live worker's OpenCode primary agent through session/set_mode or the advertised agent/mode config option. Compatibility name only: OpenCode modes are primary-agent selections, not a permission mode or permission escalation mechanism.",
@@ -368,7 +372,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_verify",
+      name: name("worker_verify"),
       label: "Record Worker Verification",
       description:
         "Record Pi's independent verification judgment after inspecting the worker worktree/diff or running independent checks outside worker control. This records evidence; it does not execute arbitrary commands.",
@@ -421,7 +425,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_runtime_info",
+      name: name("worker_runtime_info"),
       label: "OpenCode Runtime Info",
       description:
         "Report OpenCode executable resolution/version, ACP wire protocol, runtime defaults and worker launch metadata without exposing credential values.",
@@ -466,7 +470,7 @@ export function registerWorkerTools(pi: ExtensionAPI, runtime: SupervisorRuntime
 
   pi.registerTool(
     defineTool({
-      name: "worker_runtime_diagnostics",
+      name: name("worker_runtime_diagnostics"),
       label: "Worker Runtime Diagnostics",
       description:
         "Report supervisor store, queue, telemetry export and aggregate runtime diagnostics without secrets or full ACP transcripts.",

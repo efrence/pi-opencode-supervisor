@@ -7,6 +7,8 @@ description: Coordinate independent OpenCode workers through Pi worker_spawn/wor
 
 Pi is the supervisor. OpenCode workers are independent ACP agents; their transcripts and tool output do not automatically enter Pi context.
 
+When `opencode_worker_spawn` is available, this supervisor is coinstalled with other(s): use the `opencode_` prefix for every tool named below (for example `opencode_worker_respond`, `opencode_langfuse_export_status`). Unprefixed `worker_*` tools belong to a different supervisor. Use `/opencode-worker <workerId>` to open a OpenCode worker directly.
+
 ## Delegation pattern
 
 1. Delegate only work that is independent enough to run in parallel: isolated implementation, migrations, test-writing, investigation, or repair with clear acceptance criteria.
